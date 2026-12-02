@@ -1,0 +1,351 @@
+@inject SignalValidityService Service
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@implements IDisposable
+
+<div style="display:flex; align-items:center; margin-bottom:16px; gap:16px;">
+    <MudIcon Icon="@Icons.Material.Filled.FactCheck" Color="Color.Primary" />
+    <MudText Typo="Typo.h5" Style="font-weight:600;">Signals</MudText>
+    <MudSpacer />
+    <MudTextField @bind-Value="_searchString" Placeholder="Search providers or signals" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable DebounceInterval="500"
+                  OnDebounceIntervalElapsed="@(_ => UpdateProviders())" Style="max-width:420px;" />
+</div>
+
+@if (!_providers.Any())
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
+        @(string.IsNullOrEmpty(_searchString) ? "Waiting for signals from the blackboard..." : "No provider or signal matches the search.")
+    </MudAlert>
+}
+
+<MudExpansionPanels MultiExpansion="true" Elevation="2">
+    @foreach (var provider in _providers)
+    {
+        var state = GetState(provider);
+        <MudExpansionPanel @key="provider" Expanded="@state.Expanded" ExpandedChanged="@((bool e) => OnExpandedChanged(provider, state, e))">
+            <TitleContent>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <MudIcon Icon="@Icons.Material.Filled.Sensors" Color="Color.Primary" Size="Size.Small" />
+                    <MudText Style="font-weight:600;">@DisplayProviderString(provider)</MudText>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@Service.GetSignalsForProvider(provider).Count signals</MudChip>
+                    @if (state.Loaded)
+                    {
+                        int invalid = state.Rows.Count(r => r.IsValid == false);
+                        if (invalid > 0)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text">@invalid invalid</MudChip>
+                        }
+                    }
+                </div>
+            </TitleContent>
+            <ChildContent>
+                @if (!state.Loaded)
+                {
+                    <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                    <MudText Typo="Typo.caption">Looking up validity variables...</MudText>
+                }
+                else
+                {
+                    <MudTable Items="@FilterRows(provider, state)" Dense="true" Hover="true" Striped="true" Elevation="0" Breakpoint="Breakpoint.Sm">
+                        <HeaderContent>
+                            <MudTh Style="font-weight:bold;">Signal</MudTh>
+                            <MudTh Style="font-weight:bold;">Value</MudTh>
+                            <MudTh Style="font-weight:bold; width:170px;">Refresh</MudTh>
+                            <MudTh Style="font-weight:bold; width:180px;">Validity</MudTh>
+                            <MudTh Style="font-weight:bold; width:70px;">Chart</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Signal">
+                                <MudTooltip Text="@(context.Signal.NameSpace + context.Signal.ID)">
+                                    <span style="font-size:small;">@context.Signal.ID</span>
+                                </MudTooltip>
+                            </MudTd>
+                            <MudTd DataLabel="Value">
+                                <span style="color:var(--mud-palette-primary); font-weight:500;">@context.ValueText</span>
+                                @if (context.ValueTime != null)
+                                {
+                                    <span style="font-size:x-small; color:var(--mud-palette-text-secondary); margin-left:6px;">@context.ValueTime.Value.ToLocalTime().ToString("HH:mm:ss")</span>
+                                }
+                            </MudTd>
+                            <MudTd DataLabel="Refresh">
+                                <div style="display:flex; align-items:center;">
+                                    <MudTooltip Text="Refresh now">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" Color="Color.Primary"
+                                                       Disabled="@context.Continuous" OnClick="@(() => RefreshRow(context))" />
+                                    </MudTooltip>
+                                    <MudSwitch T="bool" Value="@context.Continuous" ValueChanged="@((bool c) => context.Continuous = c)"
+                                               Color="Color.Success" Size="Size.Small" Label="Continuous" />
+                                </div>
+                            </MudTd>
+                            <MudTd DataLabel="Validity">
+                                @if (context.ValidityVariable == null)
+                                {
+                                    <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-disabled);">No validity variable</MudText>
+                                }
+                                else
+                                {
+                                    <MudTooltip Text="@(context.ValidityVariable.NameSpace + context.ValidityVariable.ID)">
+                                        <MudSwitch T="bool" Value="@(context.IsValid ?? false)" ValueChanged="@((bool v) => SetValidity(context, v))"
+                                                   Disabled="@context.Writing"
+                                                   Color="Color.Success" UncheckedColor="@(context.IsValid == null ? Color.Default : Color.Error)"
+                                                   Label="@(context.IsValid == null ? "Unknown" : context.IsValid.Value ? "Valid" : "Invalid")" />
+                                    </MudTooltip>
+                                }
+                            </MudTd>
+                            <MudTd DataLabel="Chart">
+                                <MudTooltip Text="Show chart">
+                                    <MudIconButton Icon="@Icons.Material.Filled.ShowChart" Size="Size.Small" Color="Color.Secondary"
+                                                   OnClick="@(() => OpenChart(context))" />
+                                </MudTooltip>
+                            </MudTd>
+                        </RowTemplate>
+                    </MudTable>
+                }
+            </ChildContent>
+        </MudExpansionPanel>
+    }
+</MudExpansionPanels>
+
+@code {
+    private class ProviderState
+    {
+        public bool Expanded { get; set; }
+        public bool Loaded { get; set; }
+        public bool Loading { get; set; }
+        public List<SignalRow> Rows { get; } = new();
+    }
+
+    private readonly Dictionary<NodeIdentifier, ProviderState> _states = new();
+    private readonly object _lock = new();
+    private List<NodeIdentifier> _providers = new();
+    private string _searchString = string.Empty;
+    private readonly CancellationTokenSource _cts = new();
+
+    protected override void OnInitialized()
+    {
+        UpdateProviders();
+        Service.SignalsChanged += OnSignalsChanged;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ = Task.Run(RefreshLoop);
+        }
+    }
+
+    public void Dispose()
+    {
+        Service.SignalsChanged -= OnSignalsChanged;
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+
+    private ProviderState GetState(NodeIdentifier provider)
+    {
+        lock (_lock)
+        {
+            if (!_states.TryGetValue(provider, out var state))
+            {
+                state = new ProviderState();
+                _states[provider] = state;
+            }
+            return state;
+        }
+    }
+
+    private void UpdateProviders()
+    {
+        var all = Service.GetProviders();
+        if (string.IsNullOrWhiteSpace(_searchString))
+        {
+            _providers = all;
+        }
+        else
+        {
+            _providers = all.Where(p => Matches(p) || Service.GetSignalsForProvider(p).Any(Matches)).ToList();
+        }
+    }
+
+    private bool Matches(NodeIdentifier ni) =>
+        ni.ID.Contains(_searchString, StringComparison.OrdinalIgnoreCase) ||
+        ni.NameSpace.Contains(_searchString, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>All rows if the provider matches the search, otherwise only matching signals.</summary>
+    private List<SignalRow> FilterRows(NodeIdentifier provider, ProviderState state)
+    {
+        lock (_lock)
+        {
+            if (string.IsNullOrWhiteSpace(_searchString) || Matches(provider))
+            {
+                return state.Rows.ToList();
+            }
+            return state.Rows.Where(r => Matches(r.Signal)).ToList();
+        }
+    }
+
+    private async void OnSignalsChanged()
+    {
+        try
+        {
+            // New signals for providers already opened: add their rows
+            List<(NodeIdentifier provider, ProviderState state)> loaded;
+            lock (_lock)
+            {
+                loaded = _states.Where(kv => kv.Value.Loaded).Select(kv => (kv.Key, kv.Value)).ToList();
+            }
+            foreach (var (provider, state) in loaded)
+            {
+                LoadRows(provider, state);
+            }
+            await InvokeAsync(() =>
+            {
+                UpdateProviders();
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+    }
+
+    private async Task OnExpandedChanged(NodeIdentifier provider, ProviderState state, bool expanded)
+    {
+        state.Expanded = expanded;
+        if (expanded && !state.Loaded && !state.Loading)
+        {
+            state.Loading = true;
+            StateHasChanged();
+            await Task.Run(() => LoadRows(provider, state));
+            state.Loaded = true;
+            state.Loading = false;
+        }
+    }
+
+    /// <summary>
+    /// Creates rows for signals not yet in the table, looks up their validity variable
+    /// and reads their value and validity once.
+    /// </summary>
+    private void LoadRows(NodeIdentifier provider, ProviderState state)
+    {
+        List<NodeIdentifier> known;
+        lock (_lock)
+        {
+            known = state.Rows.Select(r => r.Signal).ToList();
+        }
+        var newSignals = Service.GetSignalsForProvider(provider).Except(known).ToList();
+        if (!newSignals.Any())
+        {
+            return;
+        }
+
+        var newRows = newSignals.Select(s => new SignalRow(s) { ValidityVariable = Service.GetValidityVariable(s) }).ToList();
+        ReadSignalValues(newRows);
+        ReadValidityValues(newRows);
+
+        lock (_lock)
+        {
+            state.Rows.AddRange(newRows);
+            state.Rows.Sort((a, b) => string.Compare(a.Signal.ID, b.Signal.ID, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private void ReadSignalValues(IList<SignalRow> rows)
+    {
+        if (rows.Count == 0) return;
+        var values = Service.ReadValues(rows.Select(r => r.Signal).ToList());
+        if (values == null) return;
+        var now = DateTime.UtcNow;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            rows[i].Value = values[i];
+            rows[i].ValueTime = now;
+        }
+    }
+
+    private void ReadValidityValues(IList<SignalRow> rows)
+    {
+        var withValidity = rows.Where(r => r.ValidityVariable != null && !r.Writing).ToList();
+        if (withValidity.Count == 0) return;
+        var values = Service.ReadValues(withValidity.Select(r => r.ValidityVariable!).ToList());
+        if (values == null) return;
+        for (int i = 0; i < withValidity.Count; i++)
+        {
+            if (!withValidity[i].Writing)
+            {
+                withValidity[i].IsValid = SignalRow.ToBool(values[i]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every second: reads the values of signals in continuous mode and the validity
+    /// flags of the opened providers (so the switches show the real state).
+    /// </summary>
+    private async Task RefreshLoop()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_cts.Token))
+            {
+                List<SignalRow> openRows;
+                lock (_lock)
+                {
+                    openRows = _states.Values.Where(s => s.Expanded && s.Loaded).SelectMany(s => s.Rows).ToList();
+                }
+                if (openRows.Count == 0) continue;
+
+                ReadSignalValues(openRows.Where(r => r.Continuous).ToList());
+                ReadValidityValues(openRows);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Refresh loop stopped: " + ex.Message);
+        }
+    }
+
+    private async Task RefreshRow(SignalRow row)
+    {
+        await Task.Run(() => ReadSignalValues(new[] { row }));
+    }
+
+    private async Task SetValidity(SignalRow row, bool isValid)
+    {
+        if (row.ValidityVariable == null) return;
+        row.Writing = true;
+        bool ok = await Task.Run(() => Service.SetValidity(row.ValidityVariable, isValid));
+        if (ok)
+        {
+            row.IsValid = isValid;
+        }
+        else
+        {
+            Snackbar.Add($"Could not set the validity of {row.Signal.ID}", Severity.Error);
+        }
+        row.Writing = false;
+    }
+
+    private async Task OpenChart(SignalRow row)
+    {
+        var parameters = new DialogParameters<SignalChartDialog> { { x => x.Signal, row.Signal } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true };
+        await DialogService.ShowAsync<SignalChartDialog>(row.Signal.ID, parameters, options);
+    }
+
+    private static string DisplayProviderString(NodeIdentifier nodeIdentifier)
+    {
+        if (nodeIdentifier.NameSpace.StartsWith("http://ddhub.no/"))
+        {
+            return nodeIdentifier.NameSpace.Remove(0, "http://ddhub.no/".Length) + " " + nodeIdentifier.ID;
+        }
+        return nodeIdentifier.ID;
+    }
+}

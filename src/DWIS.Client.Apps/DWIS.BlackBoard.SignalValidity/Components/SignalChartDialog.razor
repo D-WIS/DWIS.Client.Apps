@@ -1,0 +1,108 @@
+@inject SignalValidityService Service
+@implements IDisposable
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.caption" Style="color:var(--mud-palette-text-secondary);">@(Signal?.NameSpace + Signal?.ID)</MudText>
+        @if (_notNumeric)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Style="margin:8px 0;">
+                Not a numeric signal. Last value: @SignalRow.FormatValue(_lastValue)
+            </MudAlert>
+        }
+        <div style="height:420px;">
+            <PlotlyChart @ref="_chart" Id="@_chartId" @bind-Config="_config" @bind-Layout="_layout" @bind-Data="_data" style="width:100%; height:100%;" />
+        </div>
+        <MudText Typo="Typo.caption">Value read every second while this window is open (last @MaxPoints points).</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close" Color="Color.Primary">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const int MaxPoints = 600;
+
+    [CascadingParameter]
+    private IMudDialogInstance? MudDialog { get; set; }
+
+    [Parameter]
+    public NodeIdentifier? Signal { get; set; }
+
+    private PlotlyChart? _chart;
+    private readonly string _chartId = "chart-" + Guid.NewGuid().ToString("N");
+    private Plotly.Blazor.Config _config = new() { Responsive = true, ShowSendToCloud = false, DisplayLogo = false };
+    private Plotly.Blazor.Layout _layout = new()
+    {
+        AutoSize = true,
+        PaperBgColor = "rgba(0,0,0,0)",
+        PlotBgColor = "rgba(0,0,0,0)",
+        Margin = new Plotly.Blazor.LayoutLib.Margin { L = 60, R = 20, T = 20, B = 40 },
+        XAxis = [new Plotly.Blazor.LayoutLib.XAxis { Type = Plotly.Blazor.LayoutLib.XAxisLib.TypeEnum.Date }],
+    };
+    private IList<ITrace> _data = new List<ITrace>
+    {
+        new Scatter
+        {
+            Mode = Plotly.Blazor.Traces.ScatterLib.ModeFlag.Lines | Plotly.Blazor.Traces.ScatterLib.ModeFlag.Markers,
+            X = new List<object>(),
+            Y = new List<object>(),
+        }
+    };
+
+    private readonly CancellationTokenSource _cts = new();
+    private bool _notNumeric;
+    private object? _lastValue;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _ = Task.Run(Loop);
+        }
+    }
+
+    private async Task Loop()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            do
+            {
+                if (Signal == null || _chart == null) continue;
+                var value = Service.ReadValue(Signal);
+                var now = DateTime.Now;
+                _lastValue = value;
+                double? number = SignalRow.ToDouble(value);
+                bool notNumeric = value != null && number == null;
+                if (notNumeric != _notNumeric)
+                {
+                    _notNumeric = notNumeric;
+                    await InvokeAsync(StateHasChanged);
+                }
+                if (number != null)
+                {
+                    await InvokeAsync(() => _chart.ExtendTraces(
+                        new List<List<object>> { new() { now } },
+                        new List<List<object>> { new() { number.Value } },
+                        new[] { 0 }, MaxPoints));
+                }
+            }
+            while (await timer.WaitForNextTickAsync(_cts.Token));
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Chart loop stopped: " + ex.Message);
+        }
+    }
+
+    private void Close() => MudDialog?.Close();
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

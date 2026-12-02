@@ -1,0 +1,43 @@
+﻿@inherits LayoutComponentBase
+@* Required *@
+<MudThemeProvider @bind-IsDarkMode="_isDarkMode" Theme="AppTheme.Default" />
+<MudPopoverProvider />
+
+@* Needed for dialogs *@
+<MudDialogProvider />
+
+@* Needed for snackbars *@
+<MudSnackbarProvider />
+
+<MudLayout>
+
+    <MudAppBar Fixed="true" Elevation="3" Style="background: linear-gradient(90deg, #0B3D6B 0%, #123C6B 55%, #4A0B5C 100%); color:#ffffff;">
+        <MudImage Src="img/NORCE_Logo_Skjerm_Blaa.png" Height="32" Style="margin-top:4px; background:#ffffff; border-radius:6px; padding:3px 6px;"></MudImage>
+        <MudText Typo="Typo.h5" Style="margin-left:16px; font-weight:600; letter-spacing:.3px;">Signal Validity</MudText>
+        <MudSpacer />
+
+        <MudButton StartIcon="@Icons.Material.Filled.FactCheck" OnClick="() => _view = AppView.Signals"
+                   Variant="@(_view == AppView.Signals ? Variant.Filled : Variant.Text)"
+                   Color="@(_view == AppView.Signals ? Color.Secondary : Color.Inherit)"
+                   Style="margin-right:6px; border-radius:8px;">Signals</MudButton>
+
+        <MudButton StartIcon="@Icons.Material.Filled.Tune" OnClick="() => _view = AppView.Preferences"
+                   Variant="@(_view == AppView.Preferences ? Variant.Filled : Variant.Text)"
+                   Color="@(_view == AppView.Preferences ? Color.Secondary : Color.Inherit)"
+                   Style="margin-right:14px; border-radius:8px;">Preferences</MudButton>
+
+        <MudIconButton Color="Color.Inherit"
+                       Icon="@(_isDarkMode ? Icons.Material.Filled.Brightness7 : Icons.Material.Filled.Brightness4)"
+                       OnClick="@(() => _isDarkMode = !_isDarkMode)" />
+    </MudAppBar>
+
+    <MudMainContent Style="background-color: var(--mud-palette-background); min-height:100vh;">
+        <DWIS.BlackBoard.SignalValidity.Components.Pages.Home View="@_view" />
+    </MudMainContent>
+
+</MudLayout>
+
+@code {
+    AppView _view = AppView.Signals;
+    bool _isDarkMode = false;
+}

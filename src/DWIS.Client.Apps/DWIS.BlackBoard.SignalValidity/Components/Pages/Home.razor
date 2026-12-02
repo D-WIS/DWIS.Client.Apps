@@ -1,0 +1,21 @@
+﻿@page "/"
+
+<PageTitle>DWIS Signal Validity</PageTitle>
+
+<div style="padding:20px 24px;">
+    @switch (View)
+    {
+        case AppView.Preferences:
+            <PreferencesView />
+            break;
+        default:
+            <SignalValidityView />
+            break;
+    }
+</div>
+
+@code
+{
+    [Parameter]
+    public AppView View { get; set; } = AppView.Signals;
+}
