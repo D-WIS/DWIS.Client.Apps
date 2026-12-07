@@ -1,0 +1,434 @@
+@using DWIS.Vocabulary.Development
+@inject ManifestFolderService ManifestService
+@inject ISnackbar Snackbar
+
+<div style="padding:20px 24px; width:100%;">
+    <MudGrid Spacing="3">
+        @* ---------- file list ---------- *@
+        <MudItem xs="12" md="3">
+            <MudPaper Elevation="2" Style="border-radius:12px; padding:12px;">
+                <div style="display:flex; align-items:center;">
+                    <MudIcon Icon="@Icons.Material.Filled.FolderOpen" Color="Color.Primary" Style="margin-right:8px;" />
+                    <MudText Typo="Typo.h6" Style="font-weight:600;">Manifests</MudText>
+                    <MudSpacer />
+                    <MudTooltip Text="Look for manifest files in the folder">
+                        <MudIconButton Icon="@Icons.Material.Filled.Refresh" Color="Color.Primary" OnClick="RefreshFiles" />
+                    </MudTooltip>
+                </div>
+                <MudText Typo="Typo.caption" Style="word-break:break-all;">Folder: @ManifestService.FolderPath</MudText>
+                <MudDivider Class="my-2" />
+                @if (_files.Count == 0)
+                {
+                    <MudText Typo="Typo.body2">No manifest file found. Press refresh.</MudText>
+                }
+                else
+                {
+                    <MudList T="string" SelectionMode="SelectionMode.SingleSelection" Dense="true"
+                             SelectedValue="_selectedFile" SelectedValueChanged="OnFileSelected">
+                        @foreach (var file in _files)
+                        {
+                            <MudListItem T="string" Value="@file" Text="@file" Icon="@Icons.Material.Filled.Description" />
+                        }
+                    </MudList>
+                }
+            </MudPaper>
+        </MudItem>
+
+        @* ---------- editor ---------- *@
+        <MudItem xs="12" md="9">
+            @if (_manifest == null)
+            {
+                <MudPaper Elevation="2" Style="border-radius:12px; padding:24px;">
+                    <MudText>Select a manifest file in the list to edit and inject it.</MudText>
+                </MudPaper>
+            }
+            else
+            {
+                <MudPaper Elevation="2" Style="border-radius:12px; padding:12px; margin-bottom:12px;">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <MudIcon Icon="@Icons.Material.Filled.EditNote" Color="Color.Primary" />
+                        <MudText Typo="Typo.h6" Style="font-weight:600;">@_selectedFile</MudText>
+                        <MudSpacer />
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Undo" OnClick="Reload" Disabled="_busy">Reload</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" OnClick="Save" Disabled="_busy">Save</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.CloudUpload" OnClick="Inject" Disabled="_busy">Inject</MudButton>
+                    </div>
+                    @if (_busy)
+                    {
+                        <MudProgressLinear Color="Color.Secondary" Indeterminate="true" Class="mt-2" />
+                    }
+                </MudPaper>
+
+                <MudExpansionPanels MultiExpansion="true">
+                    @* ---------- general ---------- *@
+                    <MudExpansionPanel Text="General" Expanded="true">
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12">
+                                <MudTextField Label="Manifest name" @bind-Value="_manifest.ManifestName" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="Provider name" @bind-Value="_manifest.Provider.Name" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="Provider company" @bind-Value="_manifest.Provider.Company" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudExpansionPanel>
+
+                    @* ---------- injection information ---------- *@
+                    <MudExpansionPanel Text="Injection information">
+                        <MudGrid Spacing="2">
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="Server name" @bind-Value="_manifest.InjectionInformation.ServerName" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="End point URL" @bind-Value="_manifest.InjectionInformation.EndPointURL" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudNumericField Label="Publishing interval (ms)" @bind-Value="_manifest.InjectionInformation.PublishingIntervalInMS" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="Injected variables namespace alias" @bind-Value="_manifest.InjectionInformation.InjectedVariablesNamespaceAlias" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="Injected nodes namespace alias" @bind-Value="_manifest.InjectionInformation.InjectedNodesNamespaceAlias" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="Provided variables namespace alias" @bind-Value="_manifest.InjectionInformation.ProvidedVariablesNamespaceAlias" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                            <MudItem xs="12" sm="6">
+                                <MudTextField Label="Injected vocabulary namespace alias" @bind-Value="_manifest.InjectionInformation.InjectedVocabularyNamespaceAlias" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                            </MudItem>
+                        </MudGrid>
+                    </MudExpansionPanel>
+
+                    @* ---------- injected variables ---------- *@
+                    <MudExpansionPanel Text="@($"Injected variables ({_manifest.InjectedVariables.Count})")">
+                        <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto;">
+                            <thead>
+                                <tr>
+                                    <th>Injected name</th>
+                                    <th>Native namespace</th>
+                                    <th>Native node ID</th>
+                                    <th>Sampling (ms)</th>
+                                    <th>Data type</th>
+                                    <th>Rank</th>
+                                    <th>Dimensions</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var v in _manifest.InjectedVariables)
+                                {
+                                    <tr>
+                                        <td><MudTextField @bind-Value="v.InjectedName" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="v.NativeAddressSpaceNameSpace" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="v.NativeAddressSpaceNodeID" Margin="Margin.Dense" /></td>
+                                        <td style="min-width:110px;"><MudNumericField @bind-Value="v.SamplingIntervalInMS" Margin="Margin.Dense" /></td>
+                                        <td style="min-width:110px;"><MudAutocomplete T="string" @bind-Value="v.DataType" SearchFunc="SearchDataTypes" CoerceValue="true" Margin="Margin.Dense" /></td>
+                                        <td style="min-width:80px;"><MudNumericField @bind-Value="v.Rank" Min="0" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField T="string" Value="@DimensionsToText(v.Dimensions)" ValueChanged="@((string s) => v.Dimensions = TextToDimensions(s))" Placeholder="e.g. 3,4" Margin="Margin.Dense" /></td>
+                                        <td><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="() => _manifest.InjectedVariables.Remove(v)" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                        <MudButton StartIcon="@Icons.Material.Filled.Add" Color="Color.Primary" Class="mt-2"
+                                   OnClick="() => _manifest.InjectedVariables.Add(new InjectedVariable())">Add variable</MudButton>
+                    </MudExpansionPanel>
+
+                    @* ---------- injected nodes ---------- *@
+                    <MudExpansionPanel Text="@($"Injected nodes ({_manifest.InjectedNodes.Count})")">
+                        <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto;">
+                            <thead>
+                                <tr>
+                                    <th>Unique name</th>
+                                    <th>Browse name</th>
+                                    <th>Display name</th>
+                                    <th>Type (noun)</th>
+                                    <th>Fields (name / value)</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var n in _manifest.InjectedNodes)
+                                {
+                                    <tr>
+                                        <td><MudTextField @bind-Value="n.UniqueName" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="n.BrowseName" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="n.DisplayName" Margin="Margin.Dense" /></td>
+                                        <td style="min-width:200px;"><MudAutocomplete T="string" @bind-Value="n.TypeDictionaryURI" SearchFunc="SearchNouns" CoerceValue="true" MaxItems="50" Margin="Margin.Dense" /></td>
+                                        <td>
+                                            @foreach (var f in n.Fields)
+                                            {
+                                                <div style="display:flex; gap:4px; align-items:center;">
+                                                    <MudTextField @bind-Value="f.FieldName" Placeholder="name" Margin="Margin.Dense" />
+                                                    <MudTextField @bind-Value="f.FieldValue" Placeholder="value" Margin="Margin.Dense" />
+                                                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="() => n.Fields.Remove(f)" />
+                                                </div>
+                                            }
+                                            <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="() => n.Fields.Add(new Field())">Field</MudButton>
+                                        </td>
+                                        <td><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="() => _manifest.InjectedNodes.Remove(n)" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                        <MudButton StartIcon="@Icons.Material.Filled.Add" Color="Color.Primary" Class="mt-2"
+                                   OnClick="() => _manifest.InjectedNodes.Add(new InjectedNode() { Fields = new List<Field>() })">Add node</MudButton>
+                    </MudExpansionPanel>
+
+                    @* ---------- injected references ---------- *@
+                    <MudExpansionPanel Text="@($"Injected references ({_manifest.InjectedReferences.Count})")">
+                        <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto;">
+                            <thead>
+                                <tr>
+                                    <th>Subject namespace</th>
+                                    <th>Subject ID</th>
+                                    <th>Verb URI</th>
+                                    <th>Object namespace</th>
+                                    <th>Object ID</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in _manifest.InjectedReferences)
+                                {
+                                    <tr>
+                                        <td><MudTextField @bind-Value="r.Subject.NameSpace" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="r.Subject.ID" Margin="Margin.Dense" /></td>
+                                        <td style="min-width:240px;"><MudAutocomplete T="string" @bind-Value="r.VerbURI" SearchFunc="SearchVerbs" CoerceValue="true" MaxItems="50" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="r.Object.NameSpace" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="r.Object.ID" Margin="Margin.Dense" /></td>
+                                        <td><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="() => _manifest.InjectedReferences.Remove(r)" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                        <MudButton StartIcon="@Icons.Material.Filled.Add" Color="Color.Primary" Class="mt-2"
+                                   OnClick="AddReference">Add reference</MudButton>
+                    </MudExpansionPanel>
+
+                    @* ---------- provided variables ---------- *@
+                    <MudExpansionPanel Text="@($"Provided variables ({_manifest.ProvidedVariables.Count})")">
+                        <MudSimpleTable Dense="true" Hover="true" Style="overflow-x:auto;">
+                            <thead>
+                                <tr>
+                                    <th>Variable ID</th>
+                                    <th>Data type</th>
+                                    <th>Rank</th>
+                                    <th>Dimensions</th>
+                                    <th>Initial value</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var p in _manifest.ProvidedVariables)
+                                {
+                                    <tr>
+                                        <td><MudTextField @bind-Value="p.VariableID" Margin="Margin.Dense" /></td>
+                                        <td style="min-width:110px;"><MudAutocomplete T="string" @bind-Value="p.DataType" SearchFunc="SearchDataTypes" CoerceValue="true" Margin="Margin.Dense" /></td>
+                                        <td style="min-width:80px;"><MudNumericField @bind-Value="p.Rank" Min="0" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField T="string" Value="@DimensionsToText(p.Dimensions)" ValueChanged="@((string s) => p.Dimensions = TextToDimensions(s))" Placeholder="e.g. 3,4" Margin="Margin.Dense" /></td>
+                                        <td><MudTextField @bind-Value="p.InitialValue" Margin="Margin.Dense" /></td>
+                                        <td><MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="() => _manifest.ProvidedVariables.Remove(p)" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                        <MudButton StartIcon="@Icons.Material.Filled.Add" Color="Color.Primary" Class="mt-2"
+                                   OnClick="AddProvidedVariable">Add provided variable</MudButton>
+                    </MudExpansionPanel>
+
+                    @if (_manifest.InjectedVocabulary != null)
+                    {
+                        <MudExpansionPanel Text="Injected vocabulary">
+                            <MudText Typo="Typo.body2">This manifest contains an injected vocabulary. It is kept as it is (not editable here) and is sent with the manifest.</MudText>
+                        </MudExpansionPanel>
+                    }
+
+                    @* ---------- injection result ---------- *@
+                    @if (_resultFileName != null)
+                    {
+                        <MudExpansionPanel Text="Last injection result" Expanded="true">
+                            @if (_result == null || !_result.Success)
+                            {
+                                <MudAlert Severity="Severity.Error">Injection failed. Result written to @_resultFileName</MudAlert>
+                            }
+                            else
+                            {
+                                <MudAlert Severity="Severity.Success">Injection succeeded. Result written to @_resultFileName</MudAlert>
+                                <MudText Typo="Typo.body2" Class="mt-2">Variables namespace: @_result.InjectedVariableNamespace</MudText>
+                                <MudText Typo="Typo.body2">Nodes namespace: @_result.InjectedNodesNamespace</MudText>
+                                <MudText Typo="Typo.body2">Provided variables namespace: @_result.ProvidedVariablesNamespace</MudText>
+                                <MudSimpleTable Dense="true" Hover="true" Class="mt-2">
+                                    <thead>
+                                        <tr><th>Kind</th><th>Manifest item</th><th>Namespace index</th><th>Blackboard ID</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var (kind, mapping) in GetMappings(_result))
+                                        {
+                                            <tr>
+                                                <td>@kind</td>
+                                                <td>@mapping.ManifestItemID</td>
+                                                <td>@mapping.InjectedID?.NameSpaceIndex</td>
+                                                <td>@mapping.InjectedID?.ID</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </MudSimpleTable>
+                            }
+                        </MudExpansionPanel>
+                    }
+                </MudExpansionPanels>
+            }
+        </MudItem>
+    </MudGrid>
+</div>
+
+@code {
+    private static readonly string DDHubPrefix = "http://ddhub.no/";
+    private static readonly string[] DataTypes = { "double", "float", "int", "long", "short", "string", "bool" };
+
+    private List<string> _files = new();
+    private string? _selectedFile;
+    private ManifestFile? _manifest;
+    private ManifestInjectionResult? _result;
+    private string? _resultFileName;
+    private bool _busy;
+
+    private List<string> _nouns = new();
+    private List<string> _verbs = new();
+
+    protected override void OnInitialized()
+    {
+        DWISVocabulary vocabulary = DWIS.Vocabulary.Standard.VocabularyProvider.GetDWISVocabulary();
+        _nouns = vocabulary.Nouns.Select(n => n.Name).Order().ToList();
+        _verbs = vocabulary.Verbs.Select(v => DDHubPrefix + v.Name).Order().ToList();
+        RefreshFiles();
+    }
+
+    private void RefreshFiles()
+    {
+        try
+        {
+            _files = ManifestService.GetManifestFileNames();
+            Snackbar.Add($"{_files.Count} manifest file(s) found", Severity.Info);
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add("Could not read the folder: " + e.Message, Severity.Error);
+        }
+    }
+
+    private void OnFileSelected(string? fileName)
+    {
+        _selectedFile = fileName;
+        Reload();
+    }
+
+    private void Reload()
+    {
+        _manifest = null;
+        _result = null;
+        _resultFileName = null;
+        if (string.IsNullOrEmpty(_selectedFile))
+        {
+            return;
+        }
+        try
+        {
+            _manifest = ManifestService.Load(_selectedFile);
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add("Could not read the manifest: " + e.Message, Severity.Error);
+        }
+    }
+
+    private void Save()
+    {
+        if (_manifest == null || _selectedFile == null) return;
+        try
+        {
+            ManifestService.Save(_selectedFile, _manifest);
+            Snackbar.Add("Manifest saved", Severity.Success);
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add("Could not save the manifest: " + e.Message, Severity.Error);
+        }
+    }
+
+    private async Task Inject()
+    {
+        if (_manifest == null || _selectedFile == null) return;
+        _busy = true;
+        try
+        {
+            (_result, _resultFileName) = await ManifestService.InjectAsync(_selectedFile, _manifest);
+            if (_result != null && _result.Success)
+                Snackbar.Add("Manifest injected", Severity.Success);
+            else
+                Snackbar.Add("Manifest injection failed", Severity.Error);
+        }
+        catch (Exception e)
+        {
+            Snackbar.Add("Injection error: " + e.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void AddReference()
+    {
+        string alias = _manifest?.InjectionInformation?.InjectedNodesNamespaceAlias ?? "";
+        _manifest?.InjectedReferences.Add(new InjectedReference()
+        {
+            Subject = new NodeIdentifier() { NameSpace = alias },
+            VerbURI = DDHubPrefix,
+            Object = new NodeIdentifier() { NameSpace = alias }
+        });
+    }
+
+    private void AddProvidedVariable()
+    {
+        _manifest?.ProvidedVariables.Add(new ProvidedVariable() { DataType = "double" });
+    }
+
+    private static IEnumerable<(string kind, InjectionMapping mapping)> GetMappings(ManifestInjectionResult result)
+    {
+        foreach (var m in result.InjectedVariables ?? Enumerable.Empty<InjectionMapping>()) yield return ("Variable", m);
+        foreach (var m in result.InjectedNodes ?? Enumerable.Empty<InjectionMapping>()) yield return ("Node", m);
+        foreach (var m in result.ProvidedVariables ?? Enumerable.Empty<InjectionMapping>()) yield return ("Provided variable", m);
+    }
+
+    private Task<IEnumerable<string>> SearchDataTypes(string? text, CancellationToken token)
+        => Task.FromResult(Filter(DataTypes, text));
+
+    private Task<IEnumerable<string>> SearchNouns(string? text, CancellationToken token)
+        => Task.FromResult(Filter(_nouns, text));
+
+    private Task<IEnumerable<string>> SearchVerbs(string? text, CancellationToken token)
+        => Task.FromResult(Filter(_verbs, text));
+
+    private static IEnumerable<string> Filter(IEnumerable<string> items, string? text)
+        => string.IsNullOrWhiteSpace(text) ? items : items.Where(i => i.Contains(text, StringComparison.OrdinalIgnoreCase));
+
+    private static string DimensionsToText(int[]? dimensions)
+        => dimensions == null ? "" : string.Join(",", dimensions);
+
+    private static int[]? TextToDimensions(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var parts = text.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+        var values = new List<int>();
+        foreach (var part in parts)
+        {
+            if (int.TryParse(part, out int value)) values.Add(value);
+        }
+        return values.Count > 0 ? values.ToArray() : null;
+    }
+}

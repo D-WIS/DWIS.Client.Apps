@@ -29,7 +29,12 @@
         <MudButton StartIcon="@Icons.Material.Filled.MenuBook" OnClick="() => VocabularyView = true"
                    Variant="@(VocabularyView ? Variant.Filled : Variant.Text)"
                    Color="@(VocabularyView ? Color.Secondary : Color.Inherit)"
-                   Style="margin-right:14px; border-radius:8px;">Vocabulary</MudButton>
+                   Style="margin-right:6px; border-radius:8px;">Vocabulary</MudButton>
+
+        <MudButton StartIcon="@Icons.Material.Filled.CloudUpload" OnClick="() => ManifestView = true"
+                   Variant="@(ManifestView ? Variant.Filled : Variant.Text)"
+                   Color="@(ManifestView ? Color.Secondary : Color.Inherit)"
+                   Style="margin-right:14px; border-radius:8px;">Manifests</MudButton>
 
         <MudIconButton Color="Color.Inherit"
                        Icon="@(_isDarkMode ? Icons.Material.Filled.Brightness7 : Icons.Material.Filled.Brightness4)"
@@ -37,7 +42,7 @@
     </MudAppBar>
 
     <MudMainContent Style="background-color: var(--mud-palette-background); min-height:100vh;">
-        <DWIS.BlackBoard.Explorer.Components.Pages.Home ShowQueryPage="@_queryView" ShowProviderPagePage="@_providerView" ShowVocabularyPage="_vocabularyView" />
+        <DWIS.BlackBoard.Explorer.Components.Pages.Home ShowQueryPage="@_queryView" ShowProviderPagePage="@_providerView" ShowVocabularyPage="_vocabularyView" ShowManifestPage="_manifestView" />
     </MudMainContent>
 
 </MudLayout>
@@ -46,6 +51,7 @@
     bool _providerView = true;
     bool _queryView = false;
     bool _vocabularyView = false;
+    bool _manifestView = false;
     bool _isDarkMode = false;
 
     bool ProviderView
@@ -53,14 +59,14 @@
         get { return _providerView; }
         set {
             _providerView = value;
-            if (_providerView) { _queryView = false; _vocabularyView = false; }
+            if (_providerView) { _queryView = false; _vocabularyView = false; _manifestView = false; }
         }
     }
     bool QueryView
     {
         get { return _queryView; }
         set {
-            _queryView = value; if (_queryView) { _vocabularyView = false; _providerView = false; }
+            _queryView = value; if (_queryView) { _vocabularyView = false; _providerView = false; _manifestView = false; }
         }
     }
     bool VocabularyView
@@ -68,7 +74,15 @@
         get { return _vocabularyView; }
         set {
             _vocabularyView = value;
-            if (_vocabularyView) { _queryView = false; _providerView = false; }
+            if (_vocabularyView) { _queryView = false; _providerView = false; _manifestView = false; }
+        }
+    }
+    bool ManifestView
+    {
+        get { return _manifestView; }
+        set {
+            _manifestView = value;
+            if (_manifestView) { _queryView = false; _providerView = false; _vocabularyView = false; }
         }
     }
 }

@@ -27,4 +27,10 @@ RUN dotnet publish "./DWIS.BlackBoard.Explorer.csproj" -c $BUILD_CONFIGURATION -
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+# Shared folder for manifest files: mount a host folder here, e.g. -v /path/on/host:/manifests
+ENV ManifestFolder=/manifests
+USER root
+RUN mkdir -p /manifests && chown $APP_UID /manifests
+USER $APP_UID
+VOLUME /manifests
 ENTRYPOINT ["dotnet", "DWIS.BlackBoard.Explorer.dll"]

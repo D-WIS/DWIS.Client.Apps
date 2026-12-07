@@ -18,6 +18,10 @@
     {
         <InstanceEdition />
     }
+    else if(ShowManifestPage)
+    {
+        <ManifestInjection />
+    }
 </div>
 
 @code
@@ -33,4 +37,7 @@
 
     [Parameter]
     public bool ShowVocabularyPage { get; set; }
+
+    [Parameter]
+    public bool ShowManifestPage { get; set; }
 }
