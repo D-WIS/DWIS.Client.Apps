@@ -1,0 +1,372 @@
+@inject SignalRankingService Service
+@inject ISnackbar Snackbar
+@using DWIS.Vocabulary.Development
+@using DWIS.Vocabulary.Schemas
+
+@*
+    Ranking tab: the user picks a query (1), then the provider or advisor that states the
+    preference (2), puts the signals of the query in order (3), and injects the ranking as a
+    manifest. The ranking is stored on the blackboard as signal ratings of that provider.
+*@
+
+<div style="display:flex; align-items:center; margin-bottom:16px; gap:16px;">
+    <MudIcon Icon="@Icons.Material.Filled.FormatListNumbered" Color="Color.Primary" />
+    <MudText Typo="Typo.h5" Style="font-weight:600;">Signal ranking</MudText>
+</div>
+
+<MudGrid Spacing="4">
+    <MudItem xs="12" md="5">
+        <MudPaper Elevation="2" Style="border-radius:12px; padding:16px;">
+            <div style="display:flex; align-items:center; margin-bottom:12px;">
+                <MudAvatar Color="Color.Primary" Size="Size.Small" Style="margin-right:8px;">1</MudAvatar>
+                <MudText Typo="Typo.h6" Style="font-weight:600;">Query</MudText>
+            </div>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Pick classes to build the query, or edit the text below.</MudText>
+            <MudExpansionPanels Elevation="0" Style="margin-top:8px;">
+                @for (int i = 0; i < _categories.Count; i++)
+                {
+                    int idx = i;
+                    <MudExpansionPanel Text="@(_categories[idx].category + ": " + (string.IsNullOrEmpty(_selectedCategories[idx]) ? "None" : _selectedCategories[idx]))">
+                        <MudChipSet T="string" CheckMark="true" SelectedColor="Color.Success" SelectedValueChanged="(s) => SelectionChanged(s, idx)" SelectionMode="SelectionMode.ToggleSelection">
+                            @foreach (var noun in _categories[idx].nouns)
+                            {
+                                <MudChip Value="noun"></MudChip>
+                            }
+                        </MudChipSet>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+            <MudTextField T="string" @bind-Value="_query" Label="SPARQL" Variant="Variant.Outlined" Lines="9"
+                          Style="font-family:monospace; font-size:small; margin-top:12px;" Immediate="false" />
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                The signals are read from the column ?signal, or from the first column if there is none.
+            </MudText>
+        </MudPaper>
+
+        <MudPaper Elevation="2" Style="border-radius:12px; padding:16px; margin-top:16px;">
+            <div style="display:flex; align-items:center; margin-bottom:12px;">
+                <MudAvatar Color="Color.Primary" Size="Size.Small" Style="margin-right:8px;">2</MudAvatar>
+                <MudText Typo="Typo.h6" Style="font-weight:600;">Provider or advisor</MudText>
+            </div>
+            <MudAutocomplete T="string" @bind-Value="_rater" SearchFunc="SearchProviders" CoerceValue="true" ResetValueOnEmptyText="true"
+                             Label="Whose preference is this?" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable
+                             HelperText="Pick a provider known on the blackboard, or type the name of an advisor." />
+            <div style="margin-top:16px;">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Search"
+                           Disabled="@(_busy || string.IsNullOrWhiteSpace(_query) || string.IsNullOrWhiteSpace(_rater))" OnClick="LoadSignals">
+                    Load signals
+                </MudButton>
+            </div>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="7">
+        <MudPaper Elevation="2" Style="border-radius:12px; padding:16px;">
+            <div style="display:flex; align-items:center; margin-bottom:12px;">
+                <MudAvatar Color="Color.Primary" Size="Size.Small" Style="margin-right:8px;">3</MudAvatar>
+                <MudText Typo="Typo.h6" Style="font-weight:600;">Ranking</MudText>
+                <MudSpacer />
+                @if (_loadedRater != null)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Person">@_loadedRater</MudChip>
+                }
+            </div>
+
+            @if (_busy)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">@_error</MudAlert>
+            }
+            else if (_loadedRater == null)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">Choose a query and a provider, then load the signals.</MudAlert>
+            }
+            else if (_rows.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined">The query returned no signal.</MudAlert>
+            }
+            else
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Best signal first. Move the signals with the arrows. Switch a signal off to leave it without a score.
+                </MudText>
+                <MudTable Items="@_rows" Dense="true" Hover="true" Striped="true" Elevation="0" Breakpoint="Breakpoint.Sm" Style="margin-top:8px;">
+                    <HeaderContent>
+                        <MudTh Style="font-weight:bold; width:60px;">Rank</MudTh>
+                        <MudTh Style="font-weight:bold;">Signal</MudTh>
+                        <MudTh Style="font-weight:bold; width:110px;">Score now</MudTh>
+                        <MudTh Style="font-weight:bold; width:110px;">New score</MudTh>
+                        <MudTh Style="font-weight:bold; width:90px;">Ranked</MudTh>
+                        <MudTh Style="font-weight:bold; width:140px;">Move</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Rank">
+                            @if (context.Ranked)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary">@(RankOf(context))</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Signal">
+                            <MudTooltip Text="@context.Uri">
+                                <span style="font-size:small;">@DisplaySignal(context)</span>
+                            </MudTooltip>
+                        </MudTd>
+                        <MudTd DataLabel="Score now">@(context.CurrentScore == null ? "—" : Format(context.CurrentScore.Value))</MudTd>
+                        <MudTd DataLabel="New score">
+                            @if (context.Ranked)
+                            {
+                                <span style="color:var(--mud-palette-primary); font-weight:500;">@Format(NewScoreOf(context))</span>
+                            }
+                            else if (context.CurrentScore != null)
+                            {
+                                <MudTooltip Text="A score that was given earlier cannot be taken away yet: it stays as it is.">
+                                    <span style="color:var(--mud-palette-text-secondary);">stays</span>
+                                </MudTooltip>
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </MudTd>
+                        <MudTd DataLabel="Ranked">
+                            <MudSwitch T="bool" Value="@context.Ranked" ValueChanged="@((bool r) => SetRanked(context, r))" Color="Color.Success" Size="Size.Small" />
+                        </MudTd>
+                        <MudTd DataLabel="Move" Style="white-space:nowrap;">
+                            <MudTooltip Text="To the top">
+                                <MudIconButton Icon="@Icons.Material.Filled.VerticalAlignTop" Size="Size.Small" Disabled="@(!context.Ranked || RankOf(context) == 1)" OnClick="@(() => MoveTop(context))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Up">
+                                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="@(!context.Ranked || RankOf(context) == 1)" OnClick="@(() => Move(context, -1))" />
+                            </MudTooltip>
+                            <MudTooltip Text="Down">
+                                <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="@(!context.Ranked || RankOf(context) == RankedCount)" OnClick="@(() => Move(context, 1))" />
+                            </MudTooltip>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+
+                <div style="margin-top:16px; display:flex; align-items:center; flex-wrap:wrap; gap:12px;">
+                    <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.CloudUpload"
+                               Disabled="@(_busy || RankedCount == 0)" OnClick="InjectRanking">
+                        Inject ranking
+                    </MudButton>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Sends a manifest with @RankedCount rating(s) of @_loadedRater to the blackboard.
+                    </MudText>
+                </div>
+            }
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private readonly DWISVocabulary _vocabulary = DWIS.Vocabulary.Standard.VocabularyProvider.GetDWISVocabulary();
+    private List<(string category, List<string> nouns)> _categories = new();
+    private string?[] _selectedCategories = Array.Empty<string?>();
+
+    private string _query = string.Empty;
+    private string? _rater;
+
+    // What the table shows: the ranked signals first, in rank order, then the signals left out.
+    private List<RankingRow> _rows = new();
+    private string? _loadedRater;
+    private string? _error;
+    private bool _busy;
+
+    private int RankedCount => _rows.Count(r => r.Ranked);
+
+    protected override void OnInitialized()
+    {
+        // Same three families of classes as the query tab of the blackboard explorer.
+        string[] categories = [Nouns.PrototypeData, Nouns.ProcessData, Nouns.PhysicalData];
+        _vocabulary.ToTrees(out var nounTree, out _);
+        _categories = categories.Select(cat => (cat, GetChildrenNouns(nounTree, cat))).ToList();
+        _selectedCategories = new string?[_categories.Count];
+        _query = SignalRankingService.BuildQuery(_selectedCategories);
+    }
+
+    private List<string> GetChildrenNouns(Tree<Noun>? nounTree, string root)
+    {
+        if (nounTree != null && _vocabulary.GetNoun(root, out var noun))
+        {
+            var node = nounTree.GetOrDefault(noun);
+            var list = node?.ToList();
+            if (list != null)
+            {
+                return list.Select(n => n.Name).ToList();
+            }
+        }
+        return new List<string>();
+    }
+
+    private void SelectionChanged(string? selected, int idx)
+    {
+        if (idx >= 0 && idx < _selectedCategories.Length)
+        {
+            _selectedCategories[idx] = selected;
+            _query = SignalRankingService.BuildQuery(_selectedCategories);
+        }
+    }
+
+    private async Task<IEnumerable<string>> SearchProviders(string? value, CancellationToken token)
+    {
+        List<string> names;
+        try
+        {
+            names = await Task.Run(() => Service.GetProviderNames(), token);
+        }
+        catch (Exception)
+        {
+            names = new List<string>();
+        }
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return names;
+        }
+        return names.Where(n => n.Contains(value, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? CheckRaterName(string name)
+    {
+        if (name.Any(c => char.IsWhiteSpace(c) || "<>\"{}/\\#?".Contains(c)))
+        {
+            return "The name of the provider must not hold spaces or any of < > \" { } / \\ # ?";
+        }
+        return null;
+    }
+
+    private async Task LoadSignals()
+    {
+        string rater = (_rater ?? string.Empty).Trim();
+        string query = _query;
+        _error = CheckRaterName(rater);
+        if (_error != null)
+        {
+            _loadedRater = null;
+            return;
+        }
+        _busy = true;
+        try
+        {
+            string? error = null;
+            List<RankingRow> rows = new();
+            await Task.Run(() =>
+            {
+                var signals = Service.GetSignals(query, out error);
+                if (error != null)
+                {
+                    return;
+                }
+                var ratings = Service.GetRatings(rater);
+                rows = signals.Select(s => new RankingRow(s)).ToList();
+                foreach (var row in rows)
+                {
+                    row.CurrentScore = ratings.TryGetValue(row.Uri, out var rating) ? rating.Score : null;
+                }
+                // Start from what the rater said so far: rated signals first, best score first.
+                // The other signals follow in the order of the query, and are ranked too.
+                rows = rows.Where(r => r.CurrentScore != null).OrderByDescending(r => r.CurrentScore)
+                    .Concat(rows.Where(r => r.CurrentScore == null)).ToList();
+            });
+            _error = error;
+            _rows = rows;
+            _loadedRater = error == null ? rater : null;
+        }
+        catch (Exception ex)
+        {
+            _error = "Could not load the signals: " + ex.Message;
+            _loadedRater = null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private int RankOf(RankingRow row) => _rows.Where(r => r.Ranked).ToList().IndexOf(row) + 1;
+
+    private double NewScoreOf(RankingRow row)
+    {
+        int n = RankedCount;
+        return n == 0 ? 0 : Math.Round((n - (RankOf(row) - 1)) / (double)n, 4);
+    }
+
+    private static string Format(double score) => score.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+
+    private void SetRanked(RankingRow row, bool ranked)
+    {
+        row.Ranked = ranked;
+        // Keep the ranked signals on top; a signal switched on again comes last in the ranking.
+        _rows.Remove(row);
+        _rows.Insert(_rows.Count(r => r.Ranked), row);
+    }
+
+    private void Move(RankingRow row, int step)
+    {
+        int index = _rows.IndexOf(row);
+        int target = index + step;
+        if (index < 0 || target < 0 || target >= RankedCount)
+        {
+            return;
+        }
+        _rows.RemoveAt(index);
+        _rows.Insert(target, row);
+    }
+
+    private void MoveTop(RankingRow row)
+    {
+        if (_rows.Remove(row))
+        {
+            _rows.Insert(0, row);
+        }
+    }
+
+    private async Task InjectRanking()
+    {
+        if (_loadedRater == null)
+        {
+            return;
+        }
+        string rater = _loadedRater;
+        var ranked = _rows.Where(r => r.Ranked).ToList();
+        var ratings = SignalRankingService.ScoresFor(ranked.Select(r => r.Signal).ToList());
+        _busy = true;
+        try
+        {
+            // Read the ratings again just before sending, so that signals rated earlier keep their rating node.
+            string? error = await Task.Run(() => Service.Inject(SignalRankingService.BuildManifest(rater, ratings, Service.GetRatings(rater))));
+            if (error != null)
+            {
+                Snackbar.Add(error, Severity.Error);
+                return;
+            }
+            // Show what was sent as the score of now. A later "Load signals" reads it back from the blackboard.
+            for (int i = 0; i < ranked.Count; i++)
+            {
+                ranked[i].CurrentScore = ratings[i].score;
+            }
+            Snackbar.Add($"Ranking of {ranked.Count} signal(s) injected for {rater}.", Severity.Success);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string DisplaySignal(RankingRow row)
+    {
+        const string prefix = "http://ddhub.no/";
+        string ns = row.Signal.NameSpace ?? string.Empty;
+        if (ns.StartsWith(prefix))
+        {
+            // The first part of the address is the provider of the signal.
+            string provider = ns.Substring(prefix.Length).Split('/')[0];
+            // Many signal names already start with the name of their provider.
+            return row.Signal.ID.StartsWith(provider, StringComparison.Ordinal) ? row.Signal.ID : provider + " · " + row.Signal.ID;
+        }
+        return row.Signal.ID;
+    }
+}

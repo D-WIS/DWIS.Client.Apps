@@ -21,6 +21,11 @@
                    Color="@(_view == AppView.Signals ? Color.Secondary : Color.Inherit)"
                    Style="margin-right:6px; border-radius:8px;">Signals</MudButton>
 
+        <MudButton StartIcon="@Icons.Material.Filled.FormatListNumbered" OnClick="() => _view = AppView.Ranking"
+                   Variant="@(_view == AppView.Ranking ? Variant.Filled : Variant.Text)"
+                   Color="@(_view == AppView.Ranking ? Color.Secondary : Color.Inherit)"
+                   Style="margin-right:6px; border-radius:8px;">Ranking</MudButton>
+
         <MudButton StartIcon="@Icons.Material.Filled.Tune" OnClick="() => _view = AppView.Preferences"
                    Variant="@(_view == AppView.Preferences ? Variant.Filled : Variant.Text)"
                    Color="@(_view == AppView.Preferences ? Color.Secondary : Color.Inherit)"

@@ -6,5 +6,6 @@ namespace DWIS.BlackBoard.SignalValidity.Components.Layout;
 public enum AppView
 {
     Signals,
+    Ranking,
     Preferences
 }
