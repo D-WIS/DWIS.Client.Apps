@@ -18,6 +18,7 @@ builder.Services.AddMudServices();
 builder.Services.AddSingleton<IOPCUADWISClient, DWIS.Client.ReferenceImplementation.OPCFoundation.DWISClientOPCF>();
 builder.Services.AddSingleton<IDWISClientConfiguration>(new DefaultDWISClientConfiguration());
 builder.Services.AddSingleton<SignalValidityService>();
+builder.Services.AddSingleton<SignalRankingService>();
 
 var app = builder.Build();
 

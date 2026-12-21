@@ -5,6 +5,9 @@
 <div style="padding:20px 24px;">
     @switch (View)
     {
+        case AppView.Ranking:
+            <SignalRankingView />
+            break;
         case AppView.Preferences:
             <PreferencesView />
             break;
