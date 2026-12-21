@@ -13,6 +13,32 @@
                     <MudIcon Icon="@Icons.Material.Filled.Tune" Color="Color.Primary" Style="margin-right:8px;" />
                     <MudText Typo="Typo.h6" Style="font-weight:600;">Quick query design</MudText>
                 </div>
+                @* Ranking: put the signals a provider or advisor prefers first. *@
+                <div style="display:flex; align-items:center; margin-bottom:4px;">
+                    <MudIcon Icon="@Icons.Material.Filled.FormatListNumbered" Color="Color.Primary" Style="margin-right:8px;" />
+                    <MudText Typo="Typo.subtitle1" Style="font-weight:600;">Ranking</MudText>
+                    <MudSpacer />
+                    <MudTooltip Text="Read the list of providers again">
+                        <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small" OnClick="RefreshRaters" />
+                    </MudTooltip>
+                </div>
+                <MudSelect T="string" Value="_rater" ValueChanged="RaterChanged" Label="Order by the ratings of" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Clearable="true" Placeholder="No ranking" OnOpen="RefreshRaters"
+                           HelperText="The signals this provider or advisor rated best come first.">
+                    @foreach (var rater in _raters)
+                    {
+                        <MudSelectItem T="string" Value="@rater.name">
+                            @rater.name
+                            @if (rater.hasRatings)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined" Style="margin-left:8px;">has ratings</MudChip>
+                            }
+                        </MudSelectItem>
+                    }
+                </MudSelect>
+                <MudCheckBox T="bool" Value="_showRatingScore" ValueChanged="ShowRatingScoreChanged" Disabled="@string.IsNullOrEmpty(_rater)"
+                             Label="Show the score in the result" Dense="true" Color="Color.Primary" />
+                <MudDivider Style="margin:12px 0;" />
                 @if (_categories != null)
                 {
                     <MudExpansionPanels Elevation="0">
@@ -67,7 +93,7 @@
                             <RowTemplate>
                                 @foreach (var item in context.Items)
                                 {
-                                     <MudTd>@item?.ToString()</MudTd>
+                                     <MudTd>@Display(item)</MudTd>
                                 }
                             </RowTemplate>
                         </MudTable>
@@ -100,6 +126,76 @@
 
     private string?[]? _selectedCategories;
 
+    // Ranking: the providers and advisors to choose from, those that already gave ratings first.
+    private List<(string name, bool hasRatings)> _raters = new();
+    private string? _rater;
+    private bool _showRatingScore;
+
+    private void RaterChanged(string? rater)
+    {
+        _rater = rater;
+        _editor.SetValue(BuildQuery());
+    }
+
+    private void ShowRatingScoreChanged(bool show)
+    {
+        _showRatingScore = show;
+        _editor.SetValue(BuildQuery());
+    }
+
+    private async Task RefreshRaters()
+    {
+        try
+        {
+            _raters = await Task.Run(GetRaters);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add("Could not read the providers: " + ex.Message, Severity.Warning);
+        }
+    }
+
+    // The names of the providers known on the blackboard, plus anyone that gave a rating.
+    private List<(string name, bool hasRatings)> GetRaters()
+    {
+        var names = new HashSet<string>();
+        var withRatings = new HashSet<string>();
+        if (DWISClient != null)
+        {
+            string providerQuery = new QueryBuilder().AddSelectedVariable("?providerName")
+                .AddPatternItem("?provider", Attributes.DataProvider_ProviderName, "?providerName").Build();
+            var providers = DWISClient.GetQueryResult(providerQuery);
+            if (providers?.Results != null)
+            {
+                foreach (var row in providers.Results)
+                {
+                    if (row.Count > 0 && row[0] != null && !string.IsNullOrEmpty(row[0].ID))
+                    {
+                        names.Add(row[0].ID);
+                    }
+                }
+            }
+            string raterQuery = new QueryBuilder().AddSelectedVariable("?rater")
+                .AddPatternItem(QueryBuilder.RATING_VARIABLE, Verbs.IsRatedBy, "?rater").Build();
+            var raters = DWISClient.GetQueryResult(raterQuery);
+            if (raters?.Results != null)
+            {
+                foreach (var row in raters.Results)
+                {
+                    // A rater is the node of a provider: http://ddhub.no/<name>/<name>.
+                    if (row.Count > 0 && row[0] != null && !string.IsNullOrEmpty(row[0].ID)
+                        && row[0].NameSpace + row[0].ID == QueryBuilder.GetProviderUri(row[0].ID))
+                    {
+                        names.Add(row[0].ID);
+                        withRatings.Add(row[0].ID);
+                    }
+                }
+            }
+        }
+        return names.Select(n => (n, withRatings.Contains(n)))
+            .OrderByDescending(r => r.Item2).ThenBy(r => r.n, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     private void SelectionChanged(string? selected, int idx)
     {
         if (idx >= 0 && _selectedCategories != null && idx < _selectedCategories.Length)
@@ -110,13 +206,13 @@
         }
     }
 
-    protected override Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync()
     {
         string[] categories = [Nouns.PrototypeData, Nouns.ProcessData, Nouns.PhysicalData];
         _vocabulary.ToTrees(out _nounTree, out var verbTree);
         _categories = categories.Select(cat => (cat, GetChildrenNouns(cat))).ToList();
         _selectedCategories = new string[_categories.Count];
-        return base.OnInitializedAsync();
+        await RefreshRaters();
     }
 
     private async void ResolveQuery()
@@ -153,6 +249,16 @@
         }
     }
 
+    // A plain value (a number, a text) is shown without the name of its type in front.
+    private static string? Display(NodeIdentifier? item)
+    {
+        if (item != null && item.NameSpace != null && item.NameSpace.StartsWith("http://www.w3.org/2001/XMLSchema#"))
+        {
+            return item.ID;
+        }
+        return item?.ToString();
+    }
+
     private List<string> GetChildrenNouns(string root)
     {
         if (_nounTree != null && _vocabulary.GetNoun(root, out var noun))
@@ -183,6 +289,14 @@
                     string selected = selection;
                     builder.AddClasses(selected);
                 }
+            }
+        }
+        if (!string.IsNullOrEmpty(_rater))
+        {
+            builder.OrderByRatingOfProvider(_rater);
+            if (_showRatingScore)
+            {
+                builder.SelectRatingScore();
             }
         }
         return builder.Build();
